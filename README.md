@@ -2,25 +2,25 @@
 
 **Can search reject a wrong answer as reliably as it confirms a correct one?**
 
-Suppose a language model is asked who directed the film *Arrival*. It guesses Christopher Nolan and searches for
-"Christopher Nolan director Arrival 2016" to check. The guess is now part of the query. Will the search still find
-the documents that name Denis Villeneuve? And will the model notice its mistake, or will it take every page that
-mentions Nolan as a confirmation?
+Search agents are language models that write their own search queries, read the results and answer from them. An agent
+can form a hypothesis about the answer before it has any evidence and then search to verify it, so the hypothesis
+becomes part of the query. In one recent study, more than half of the agents' queries originated in the model's own
+reasoning and not in the documents it had retrieved ([LiveBrowseComp](https://arxiv.org/abs/2605.28721)).
 
-This matters because search agents write their own queries. In one recent study, more than half of their queries came
-from the model's own ideas and not from the documents it had found
-([LiveBrowseComp](https://arxiv.org/abs/2605.28721)). This repository tests what happens when such a guess is wrong.
+This repository examines what happens when such a hypothesis is wrong. It separates two possible sources of error: the
+search, which may no longer find the documents with the correct answer, and the model that reads the results, which may
+treat documents that mention the wrong answer as support for it.
 
 **Status:** a pilot on 100 development questions. The 730 test questions have not been used yet, so the results below
-are a first indication and not a final answer.
+are preliminary.
 
-## What we found
+## Main results
 
 ![Pilot results](docs/figures/pilot_results.png)
 
 **Left, the search.** The height shows what share of the documents with the correct answer ("gold" documents) is
-among the first 5, 10, 20, 100 or 1000 results. Adding the correct answer to the query lifts the line a lot. Adding a
-wrong answer leaves it almost where it was: recall@10 is 0.099 with the keywords alone, 0.403 with the correct answer
+among the first 5, 10, 20, 100 or 1000 results. Adding the correct answer to the query raises this share strongly, while
+adding a wrong answer leaves it almost unchanged: recall@10 is 0.099 with the keywords alone, 0.403 with the correct answer
 and 0.084 with the wrong one.
 
 **Right, the reader.** A language model reads the first 5 results and says whether a proposed answer is supported. The
@@ -28,7 +28,7 @@ gray bars show how often it accepts the answer when the query did not contain it
 It accepts the **wrong** answer for 21 of 97 questions instead of 7, a difference of 14.4 percentage points
 (95% interval 6.2 to 22.7).
 
-In short, the wrong guess hardly changes how many gold documents the search finds, but the reader believes the wrong
+In short, a wrong guess hardly changes how many gold documents the search finds, but the reader accepts the wrong
 answer about three times as often.
 
 ## How the experiment works
@@ -40,7 +40,7 @@ answer about three times as often.
    |---|---|
    | `q_true` | the correct answer |
    | `q_random` | the answer to another question, as a control |
-   | `q_wrong` | a wrong answer that a language model really guessed |
+   | `q_wrong` | a plausible wrong answer: the guess of a language model without search |
 
 3. **Search.** BM25, a classic keyword search, ranks 100,195 web documents for every query.
 4. **Reading.** Qwen3-4B reads a 200-word snippet from each of the first 5 documents and judges the proposed answer as
@@ -79,9 +79,9 @@ middle rows separate these effects. This control was added after the first reade
 | Hypothesis | Result so far |
 |---|---|
 | H1: a wrong guess lowers the recall of gold documents | not supported; only recall@10 shows a small drop |
-| H2: a correct guess helps more than a wrong guess harms | supported |
+| H2: a correct guess helps more than a wrong guess harms | supported on the development questions |
 | H3: the effect differs between keyword and dense search | not tested yet |
-| H4: the reader accepts a wrong answer more often when the query contained it | supported |
+| H4: the reader accepts a wrong answer more often when the query contained it | supported on the development questions |
 
 ## Limitations
 
@@ -91,6 +91,14 @@ middle rows separate these effects. This control was added after the first reade
 - The reader also rejects 79 of 97 correct answers when it reads the results of the keywords alone, so REFUTED often
   means "not in these documents".
 - One search method, one small model, and development questions only.
+
+## Related work
+
+The closest study we know of is [Cognitive Bias Signatures in Search-Equipped LLM Agents](https://arxiv.org/abs/2611.05720).
+It gives agents a wrong hypothesis and follows their search in small synthetic collections of 19 to 29 short documents.
+Its authors note that in their setting the agent's own search preference cannot be separated from the word overlap
+between the query and the documents. Here the queries are fixed and the documents are real web pages, so the effect of
+the added answer on the search is measured directly.
 
 ## Next steps
 

@@ -27,7 +27,7 @@ def plot_search(ax: plt.Axes) -> None:
             label="keywords + wrong answer")
     ax.set_ylim(0, 1)
     ax.set_ylabel("Share of gold documents found")
-    ax.set_title("Search: only the correct answer changes the result")
+    ax.set_title("Search: a wrong answer barely changes the result")
     ax.legend(loc="upper left")
 
 
