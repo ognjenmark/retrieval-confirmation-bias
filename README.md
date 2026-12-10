@@ -92,14 +92,6 @@ middle rows separate these effects. This control was added after the first reade
   means "not in these documents".
 - One search method, one small model, and development questions only.
 
-## Related work
-
-The closest study we know of is [Cognitive Bias Signatures in Search-Equipped LLM Agents](https://arxiv.org/abs/2611.05720).
-It gives agents a wrong hypothesis and follows their search in small synthetic collections of 19 to 29 short documents.
-Its authors note that in their setting the agent's own search preference cannot be separated from the word overlap
-between the query and the documents. Here the queries are fixed and the documents are real web pages, so the effect of
-the added answer on the search is measured directly.
-
 ## Next steps
 
 1. Repeat the search with a dense retriever, which compares meaning and not only words.
