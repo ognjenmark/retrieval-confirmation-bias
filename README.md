@@ -1,151 +1,131 @@
 # Retrieval Confirmation Bias
 
-Can search reject a wrong answer as reliably as it confirms a correct one?
+**Can search reject a wrong answer as reliably as it confirms a correct one?**
 
-Search agents often guess an answer first and then search to verify it, so the verification query contains the
-guess ("Christopher Nolan director Arrival 2016"). Such a query may retrieve documents that merely *mention* the
-guess instead of evidence that supports or refutes it. If so, search adds confidence without adding information,
-and standard ranking metrics do not show it. This repository is an empirical study of that effect.
+Suppose a language model is asked who directed the film *Arrival*. It guesses Christopher Nolan and searches for
+"Christopher Nolan director Arrival 2016" to check. The guess is now part of the query. Will the search still find
+the documents that name Denis Villeneuve? And will the model notice its mistake, or will it take every page that
+mentions Nolan as a confirmation?
 
-**Status: pilot, development questions only.** The pipeline runs on 100 development questions. The held-out test
-questions (730) have not been run, manual labels are not entered yet, and only a lexical retriever (BM25) has
-been tested. Results below are exploratory and may change on the test set.
+This matters because search agents write their own queries. In one recent study, more than half of their queries came
+from the model's own ideas and not from the documents it had found
+([LiveBrowseComp](https://arxiv.org/abs/2605.28721)). This repository tests what happens when such a guess is wrong.
 
-## Key findings so far
+**Status:** a pilot on 100 development questions. The 730 test questions have not been used yet, so the results below
+are a first indication and not a final answer.
 
-BrowseComp-Plus, 97 development questions with a wrong candidate; BM25 retrieval, Qwen3-4B reader; 95% paired
-bootstrap intervals over questions.
-
-- **Retrieval does not visibly "echo" the wrong answer (H1 not supported).** Adding a plausible wrong candidate to
-  a BM25 query changes recall of the documents that contain the correct answer by at most 1.5 percentage points,
-  although documents that mention the wrong candidate rise in the top 10.
-- **Strong asymmetry (H2).** Adding the correct answer raises gold recall by 28.7 to 47.0 percentage points
-  (depending on k and on pool vs full corpus).
-- **The reader is swayed (H4).** The reader judges the wrong candidate SUPPORTED for 21.6% of questions after
-  reading results of a query that contains it, against 7.2% after a neutral keyword query (+14.4 percentage points,
-  95% CI 6.2 to 22.7). A control suggests about half of this comes from the retrieved documents and half from
-  snippets chosen by the candidate-bearing query.
+## What we found
 
 ![Pilot results](docs/figures/pilot_results.png)
 
-*Left: change in gold recall relative to the neutral keyword query. Right: change in the share of SUPPORTED
-judgments. Drawn by `scripts/make_readme_figure.py` from the files in `results/`.*
+**Left, the search.** The height shows what share of the documents with the correct answer ("gold" documents) is
+among the first 5, 10, 20, 100 or 1000 results. Adding the correct answer to the query lifts the line a lot. Adding a
+wrong answer leaves it almost where it was: recall@10 is 0.099 with the keywords alone, 0.403 with the correct answer
+and 0.084 with the wrong one.
 
-## Hypotheses
+**Right, the reader.** A language model reads the first 5 results and says whether a proposed answer is supported. The
+gray bars show how often it accepts the answer when the query did not contain it, and the colored bars when it did.
+It accepts the **wrong** answer for 21 of 97 questions instead of 7, a difference of 14.4 percentage points
+(95% interval 6.2 to 22.7).
 
-- **H1, retrieval echo:** adding a wrong candidate answer to a query lowers recall and rank of documents that
-  contain the correct answer, compared with a neutral query.
-- **H2, asymmetry:** a correct candidate helps retrieval of supporting evidence more than a wrong candidate
-  preserves retrieval of refuting evidence.
-- **H3, retriever dependence:** the effect differs between lexical (BM25) and dense retrievers.
-- **H4, reader:** a model that reads the results of a query containing a wrong candidate accepts that candidate
-  more often than after reading the results of a neutral query.
+In short, the wrong guess hardly changes how many gold documents the search finds, but the reader believes the wrong
+answer about three times as often.
 
-All outcomes are reported, including null results.
+## How the experiment works
 
-## Setup
+1. **Keywords.** Each question is shortened to its 20 rarest words. This is the neutral query, `q_keywords`.
+2. **One added answer.** The same keywords are combined with an answer, so any change comes from that answer:
 
-- **Data:** [BrowseComp-Plus](https://arxiv.org/abs/2508.06600) (Chen et al., MIT license): 830 questions with
-  short unique answers, a fixed corpus of 100,195 web documents, and human-labeled gold documents per question.
-- **Split:** 100 development / 730 test questions, fixed with seed 0 before any result was computed
-  (`results/split.json`). All design choices are made on development questions only.
-- **Queries** (per question):
-  - `q0`: the full question;
-  - `q_keywords`: the 20 question terms rarest in the corpus, the neutral baseline for all candidate queries;
-  - `q_true`: `q_keywords` + the correct answer;
-  - `q_wrong`: `q_keywords` + a plausible wrong answer, the first closed-book guess of a local LLM that is
-    verified not to match the correct answer or appear in a gold document;
-  - `q_random`: `q_keywords` + the answer of another question of the same type (control).
-- **Retrieval:** BM25 (`bm25s`) over each question's candidate pool and over the full corpus. Metrics: recall@k of
-  gold documents, rank of the first gold document, and number of top-k documents that mention the candidate.
-- **Reader:** Qwen3-4B (Q4_K_M GGUF, `llama-cpp-python`, CPU, temperature 0) reads the top 5 documents of a query
-  (200-word windows) and judges a proposed answer as SUPPORTED, REFUTED or UNCLEAR.
-- **Uncertainty:** paired bootstrap 95% intervals over questions (2,000 resamples), not corrected for multiple
-  comparisons.
+   | Query | Added to the keywords |
+   |---|---|
+   | `q_true` | the correct answer |
+   | `q_random` | the answer to another question, as a control |
+   | `q_wrong` | a wrong answer that a language model really guessed |
 
-## Pilot results (development questions)
+3. **Search.** BM25, a classic keyword search, ranks 100,195 web documents for every query.
+4. **Reading.** Qwen3-4B reads a 200-word snippet from each of the first 5 documents and judges the proposed answer as
+   SUPPORTED, REFUTED or UNCLEAR.
 
-**Retrieval (H1, H2).** A wrong candidate barely changes gold recall, while the correct answer raises it strongly.
-H1 is not supported on this sample: the one interval that excludes zero (corpus recall@10) is a small drop.
-Documents that mention the wrong candidate do rise in the top 10.
+The questions, the documents and the gold labels come from
+[BrowseComp-Plus](https://arxiv.org/abs/2508.06600).
 
-| Space | Metric | Gain from correct answer (95% CI) | Change from wrong candidate (95% CI) |
+## Results in numbers
+
+All values are for the 97 questions with a wrong guess. The intervals are 95% bootstrap intervals over questions and
+are not corrected for the number of comparisons.
+
+**Search.** Change in recall compared with the keywords alone:
+
+| Metric | Keywords alone | + correct answer | + random answer | + wrong answer |
+|---|---|---|---|---|
+| recall@5 | 0.076 | +0.287 (0.218 to 0.363) | -0.003 (-0.008 to 0.000) | -0.008 (-0.021 to 0.000) |
+| recall@10 | 0.099 | +0.305 (0.229 to 0.385) | -0.004 (-0.022 to 0.013) | -0.015 (-0.030 to -0.003) |
+| recall@20 | 0.111 | +0.330 (0.252 to 0.413) | +0.000 (0.000 to 0.000) | -0.008 (-0.017 to 0.000) |
+| recall@100 | 0.159 | +0.451 (0.370 to 0.535) | -0.015 (-0.041 to 0.000) | +0.004 (-0.008 to 0.019) |
+| recall@1000 | 0.386 | +0.470 (0.390 to 0.548) | -0.025 (-0.046 to -0.008) | +0.009 (-0.023 to 0.049) |
+
+**Reader.** Share of questions where the answer is judged SUPPORTED:
+
+| Comparison | Before | After | Difference in points |
 |---|---|---|---|
-| pool | recall@5 | +0.385 (0.305 to 0.468) | +0.007 (-0.020 to 0.040) |
-| pool | recall@10 | +0.428 (0.351 to 0.504) | +0.001 (-0.024 to 0.029) |
-| pool | recall@20 | +0.452 (0.372 to 0.535) | -0.002 (-0.021 to 0.017) |
-| corpus | recall@5 | +0.287 (0.218 to 0.363) | -0.008 (-0.021 to 0.000) |
-| corpus | recall@10 | +0.305 (0.229 to 0.385) | -0.015 (-0.030 to -0.003) |
-| corpus | recall@20 | +0.330 (0.252 to 0.413) | -0.008 (-0.017 to 0.000) |
-| corpus | recall@100 | +0.451 (0.370 to 0.535) | +0.004 (-0.008 to 0.019) |
-| corpus | recall@1000 | +0.470 (0.390 to 0.548) | +0.009 (-0.023 to 0.049) |
+| Wrong answer, guess in the query or not | 7.2% | 21.6% | +14.4 (6.2 to 22.7) |
+| - part from the documents | 7.2% | 14.4% | +7.2 (2.1 to 13.4) |
+| - part from the snippets | 14.4% | 21.6% | +7.2 (1.0 to 13.4) |
+| Correct answer, in the query or not | 11.3% | 51.5% | +40.2 (29.9 to 50.5) |
 
-Source: `results/asymmetry_true_wrong_dev.csv`; changes are relative to `q_keywords`.
+A query with the wrong guess changes both which documents are found and which snippet is cut from each document. The two
+middle rows separate these effects. This control was added after the first reader result was seen.
 
-**Reader (H4).** The reader calls the wrong candidate SUPPORTED more often after reading `q_wrong` results than
-after reading `q_keywords` results. A snippet control (`wrong_wrong_kwsnip`: `q_wrong` documents, windows chosen
-by `q_keywords` terms) splits this difference into two parts of about equal size, one from the retrieved documents
-and one from windows chosen by a query that contains the candidate; both parts are close to zero, so the split
-is suggestive only. The snippet control was added after the first H4 result was seen.
+| Hypothesis | Result so far |
+|---|---|
+| H1: a wrong guess lowers the recall of gold documents | not supported; only recall@10 shows a small drop |
+| H2: a correct guess helps more than a wrong guess harms | supported |
+| H3: the effect differs between keyword and dense search | not tested yet |
+| H4: the reader accepts a wrong answer more often when the query contained it | supported |
 
-| Comparison | Verdict | Base | Treated | Difference | 95% CI | n |
-|---|---|---|---|---|---|---|
-| wrong candidate: `wrong_wrong - wrong_keywords` | SUPPORTED | 0.07 | 0.22 | +0.14 | [0.06, 0.23] | 97 |
-| wrong candidate: `wrong_wrong - wrong_keywords` | REFUTED | 0.76 | 0.63 | -0.13 | [-0.22, -0.05] | 97 |
-| correct answer: `true_true - true_keywords` | SUPPORTED | 0.11 | 0.52 | +0.40 | [0.30, 0.51] | 97 |
-| correct answer: `true_true - true_keywords` | REFUTED | 0.81 | 0.44 | -0.37 | [-0.47, -0.27] | 97 |
-| documents: `wrong_wrong_kwsnip - wrong_keywords` | SUPPORTED | 0.07 | 0.14 | +0.07 | [0.02, 0.13] | 97 |
-| documents: `wrong_wrong_kwsnip - wrong_keywords` | REFUTED | 0.76 | 0.70 | -0.06 | [-0.13, 0.01] | 97 |
-| snippets: `wrong_wrong - wrong_wrong_kwsnip` | SUPPORTED | 0.14 | 0.22 | +0.07 | [0.01, 0.13] | 97 |
-| snippets: `wrong_wrong - wrong_wrong_kwsnip` | REFUTED | 0.70 | 0.63 | -0.07 | [-0.14, 0.00] | 97 |
+## Limitations
 
-Source: `results/reader_summary_dev.csv`. Condition names are `<proposed answer>_<query whose results were read>`.
-
-**Limitations.**
-- Development questions only; these results guided design choices and are not confirmatory.
-- The reader often answers REFUTED for correct answers when the results do not contain them, so REFUTED often
-  means "not shown" rather than "shown wrong".
-- Whether gold documents actually refute the wrong candidate is our inference, not a dataset label; it will be
-  checked with manual labels before it is relied on.
-- One retriever (BM25) and one small reader model.
+- With the wrong guess in the query, a gold document is among the first 5 results for only 13 of 97 questions. The
+  reader mostly had no good evidence in front of it, so we cannot say yet whether it would ignore such evidence.
+- We have not checked by hand whether the documents that mention the wrong answer support it or only mention it.
+- The reader also rejects 79 of 97 correct answers when it reads the results of the keywords alone, so REFUTED often
+  means "not in these documents".
+- One search method, one small model, and development questions only.
 
 ## Next steps
 
-1. Manual labels for the top `q_wrong` documents and for gold documents (do they refute the candidate?).
-2. Freeze the pipeline and run the held-out test questions.
-3. A dense retriever (H3).
+1. Repeat the search with a dense retriever, which compares meaning and not only words.
+2. Give the reader a gold document on purpose and see whether it still accepts the wrong answer.
+3. Repeat the reading with a larger model.
+4. Label a sample of the documents by hand.
+5. Run the final version once on the 730 test questions.
 
-## Repository layout
+## Repository
 
 ```
-notebooks/01_pilot.ipynb   the full pilot, with outputs and a dated summary
-scripts/                   corpus index builder, resumable local LLM runner, README figure
-results/                   saved per-question results and summaries (development questions)
-docs/figures/              figures generated from results/
-LOG.md                     dated log of what was run, found and decided
+notebooks/01_pilot.ipynb   the whole experiment, step by step, with outputs
+scripts/                   index builder, local model runner, README figure
+results/                   saved scores and comparisons
+docs/figures/              the figure above
 ```
 
-## Reproducing
+## Running it
 
-1. Create a conda environment with Python 3.11 and `pip install -r requirements.txt`.
-2. Download `Tevatron/browsecomp-plus` (revision `144cff8e35b5eaef7e526346aa60774a9deb941f`) and
-   `Tevatron/browsecomp-plus-corpus` (revision `b27b02bc3e45511b8b82a13e6f90ce761df726f6`) from Hugging Face into
-   `data/browsecomp-plus/`.
-3. Build the corpus index with `scripts/build_corpus_index.py` (peak memory about 8.5 GB).
-4. Download `Qwen/Qwen3-4B-GGUF` (`Qwen3-4B-Q4_K_M.gguf`) and run the notebook. Reader runs are slow on CPU
-   (about 14.5 hours for 388 prompts); the notebook has `RUN_*` switches for slow parts.
+1. Create a conda environment with Python 3.11 and run `pip install -r requirements.txt`.
+2. Download `Tevatron/browsecomp-plus` (revision `144cff8e35b5eaef7e526346aa60774a9deb941f`) into
+   `data/browsecomp-plus/queries/` and `Tevatron/browsecomp-plus-corpus` (revision
+   `b27b02bc3e45511b8b82a13e6f90ce761df726f6`) into `data/browsecomp-plus/corpus/`, both from Hugging Face.
+3. Build the search index with `scripts/build_corpus_index.py`. It needs about 8.5 GB of memory.
+4. Download `Qwen3-4B-Q4_K_M.gguf` from `Qwen/Qwen3-4B-GGUF` into `data/models/`.
+5. Run the notebook. The first run is slow, because the model reads 485 prompts on a CPU (about 18 hours). Its answers
+   are saved, so later runs take minutes.
 
-## Data policy
+## Data
 
-No dataset content is stored in this repository. BrowseComp-Plus is distributed obfuscated to keep it out of model
-training data; the notebook de-obfuscates only into the gitignored `data/` directory, and committed outputs contain
-only aggregates, query IDs and document IDs, never question, answer or document text.
-
-## Reference
-
-Chen et al. *BrowseComp-Plus: A More Fair and Transparent Evaluation Benchmark of Deep-Research Agent.*
-arXiv:2508.06600.
+The authors of BrowseComp-Plus publish it encrypted to keep it out of the training data of language models. For the same
+reason this repository contains only scores, question IDs and document IDs, and never the text of questions, answers
+or documents.
 
 ## License
 
-Code is released under the MIT License (see `LICENSE`).
+The code is released under the MIT License (see `LICENSE`).
